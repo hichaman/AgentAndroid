@@ -8,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,11 +31,12 @@ jobs:
         run: |
           set -e
           mkdir -p source
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)
           if [ -z "$ZIP_FILE" ]; then
             echo "::error::No ZIP file found in repository root."
             exit 1
           fi
+          echo "Using archive: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d source
           find source -maxdepth 6 -type f | sort | head -200
 
@@ -45,9 +45,15 @@ jobs:
         shell: bash
         run: |
           set -e
-          PROJECT_FILE=$(find source -type f \\( -name 'settings.gradle' -o -name 'settings.gradle.kts' \\) | head -n 1)
+          PROJECT_FILE=$(find source -type f -name 'settings.gradle.kts' -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
-            PROJECT_FILE=$(find source -type f \\( -name 'build.gradle' -o -name 'build.gradle.kts' \\) | head -n 1)
+            PROJECT_FILE=$(find source -type f -name 'settings.gradle' -print -quit)
+          fi
+          if [ -z "$PROJECT_FILE" ]; then
+            PROJECT_FILE=$(find source -type f -name 'build.gradle.kts' -print -quit)
+          fi
+          if [ -z "$PROJECT_FILE" ]; then
+            PROJECT_FILE=$(find source -type f -name 'build.gradle' -print -quit)
           fi
           if [ -z "$PROJECT_FILE" ]; then
             echo "::error::No Gradle project found in ZIP."
@@ -55,16 +61,21 @@ jobs:
           fi
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android Gradle project directory: $PROJECT_DIR"
 
       - name: Align Android Java and Kotlin targets
         shell: bash
         run: |
           set -e
-          APP_FILE="$(find "${{ steps.project.outputs.project_dir }}" -type f \\( -name 'build.gradle.kts' -o -name 'build.gradle' \\) -path '*/app/*' | head -n 1)"
+          APP_FILE=$(find "${{ steps.project.outputs.project_dir }}" -type f -path '*/app/build.gradle.kts' -print -quit)
+          if [ -z "$APP_FILE" ]; then
+            APP_FILE=$(find "${{ steps.project.outputs.project_dir }}" -type f -path '*/app/build.gradle' -print -quit)
+          fi
           if [ -z "$APP_FILE" ]; then
             echo "::error::Could not find app Gradle file"
             exit 1
           fi
+          echo "Patching $APP_FILE"
           cat >> "$APP_FILE" <<'GRADLE'
 
           // Align Android Java bytecode with Kotlin JVM target.
@@ -81,7 +92,6 @@ jobs:
               }
           }
           GRADLE
-          tail -n 22 "$APP_FILE"
 
       - name: Build APK
         shell: bash
