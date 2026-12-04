@@ -54,12 +54,38 @@ jobs:
             PROJECT_FILE=$(find source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) | head -n 1)
           fi
           if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::The ZIP does not contain settings.gradle(.kts) or build.gradle(.kts). See the ZIP CONTENTS above."
+            echo "::error::The ZIP does not contain settings.gradle(.kts) or build.gradle(.kts)."
             exit 1
           fi
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Android Gradle project directory: $PROJECT_DIR"
+
+      - name: Align Java and Kotlin JVM targets to 17
+        shell: bash
+        run: |
+          set -e
+          APP_FILE="$(find "${{ steps.project.outputs.project_dir }}" -path '*/app/build.gradle.kts' -o -path '*/app/build.gradle' | head -n 1)"
+          if [ -z "$APP_FILE" ]; then
+            echo "::error::Could not find app/build.gradle(.kts)"
+            exit 1
+          fi
+          echo "Patching $APP_FILE"
+          cat >> "$APP_FILE" <<'GRADLE'
+
+          // Keep Java and Kotlin bytecode targets aligned for CI builds.
+          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+              sourceCompatibility = "17"
+              targetCompatibility = "17"
+          }
+
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          GRADLE
+          tail -n 24 "$APP_FILE"
 
       - name: Build APK
         shell: bash
