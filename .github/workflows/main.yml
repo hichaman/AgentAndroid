@@ -1,51 +1,75 @@
 name: Build Android APK
 
 on:
-workflow_dispatch:
-push:
-branches: [main]
+  workflow_dispatch:
+  push:
+    branches: [main]
 
 jobs:
-build:
-runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  - name: Setup Java
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: '17'
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-  - name: Setup Gradle
-    uses: gradle/actions/setup-gradle@v4
-    with:
-      gradle-version: '8.9'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-  - name: Setup Android SDK
-    uses: android-actions/setup-android@v4
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
 
-  - name: Accept Android SDK licenses
-    run: yes | sdkmanager --licenses
+      - name: Extract project ZIP and inspect structure
+        shell: bash
+        run: |
+          set -e
+          mkdir -p source
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No ZIP file found in repository root."
+            exit 1
+          fi
+          echo "Using archive: $ZIP_FILE"
+          echo "----- ZIP CONTENTS -----"
+          unzip -l "$ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d source
+          echo "----- EXTRACTED PROJECT FILES -----"
+          find source -maxdepth 6 -type f | sort | head -200
 
-  - name: Extract project ZIP
-    run: |
-      mkdir -p source
-      ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
-      test -n "$ZIP_FILE"
-      unzip -q "$ZIP_FILE" -d source
+      - name: Locate Android Gradle project
+        id: project
+        shell: bash
+        run: |
+          set -e
+          PROJECT_FILE=$(find source -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) | head -n 1)
+          if [ -z "$PROJECT_FILE" ]; then
+            PROJECT_FILE=$(find source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) | head -n 1)
+          fi
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::The ZIP does not contain settings.gradle(.kts) or build.gradle(.kts). See the ZIP CONTENTS above."
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android Gradle project directory: $PROJECT_DIR"
 
-  - name: Build APK
-    run: |
-      PROJECT_DIR=$(find source -type f -name 'settings.gradle.kts' -printf '%h\n' | head -n 1)
-      test -n "$PROJECT_DIR"
-      gradle -p "$PROJECT_DIR" assembleDebug
+      - name: Build APK
+        shell: bash
+        run: |
+          set -e
+          gradle -p "${{ steps.project.outputs.project_dir }}" assembleDebug --stacktrace
 
-  - name: Upload APK
-    uses: actions/upload-artifact@v4
-    with:
-      name: AgentAndroid-APK
-      path: source/**/build/outputs/apk/debug/*.apk
-      if-no-files-found: error
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentAndroid-APK
+          path: source/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
