@@ -63,7 +63,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find source -type f \\( -name 'MainActivity.kt' -o -name 'AndroidManifest.xml' -o -name 'app/build.gradle.kts' -o -name 'build.gradle.kts' -o -name 'settings.gradle.kts' \\) -print -exec sh -c 'echo "===== $1 ====="; sed -n '1,260p' "$1"' _ {} \\;
+          echo "===== MainActivity.kt ====="
+          while IFS= read -r f; do
+            echo "----- $f -----"
+            cat "$f"
+          done < <(find source -name MainActivity.kt -type f)
+          echo "===== AndroidManifest.xml ====="
+          cat source/app/src/main/AndroidManifest.xml
+          echo "===== app/build.gradle.kts ====="
+          cat source/app/build.gradle.kts
 
       - name: Build debug APK
         shell: bash
