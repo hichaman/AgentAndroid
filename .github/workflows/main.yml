@@ -1,4 +1,4 @@
-name: Build Android APK - corrected project build
+name: Build original Android APK
 
 on:
   workflow_dispatch:
@@ -21,258 +21,61 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Accept Android SDK licences
+      - name: Install Android SDK components
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Extract and locate Android project
+      - name: Extract original project ZIP
         id: project
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p source
           mapfile -t zips < <(find . -maxdepth 1 -type f -iname '*.zip' -print)
-          if [ "${#zips[@]}" -eq 0 ]; then
-            echo "::error::No project ZIP found in repository root."
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one original project ZIP in repository root; found ${#zips[@]}."
+            printf '%s\n' "${zips[@]}"
             exit 1
           fi
           unzip -oq "${zips[0]}" -d source
-          echo "Files extracted from project archive:"
-          find source -maxdepth 7 -type f | sort | head -250
           PROJECT_FILE=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
-          if [ -n "$PROJECT_FILE" ]; then
-            PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          else
-            PROJECT_FILE=$(find source -type f \( -path '*/app/build.gradle' -o -path '*/app/build.gradle.kts' -o -name build.gradle -o -name build.gradle.kts \) -print -quit)
-            if [ -z "$PROJECT_FILE" ]; then
-              echo "::error::The ZIP does not contain a Gradle Android project (settings.gradle or build.gradle)."
-              exit 1
-            fi
-            PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::Original ZIP has no Gradle settings file."
+            exit 1
           fi
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Detected project directory: $PROJECT_DIR"
+          echo "Building original project at: $PROJECT_DIR"
+          find "$PROJECT_DIR" -maxdepth 5 -type f | sort
 
-      - name: Implement working Google browser and unique install identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          ACTIVITY="source/app/src/main/java/com/example/agentandroid/MainActivity.kt"
-          mkdir -p "$(dirname "$ACTIVITY")"
-          cat > "$ACTIVITY" <<'KOTLIN'
-          package com.example.agentandroid
-
-          import android.app.Activity
-          import android.content.Intent
-          import android.os.Bundle
-          import android.speech.RecognizerIntent
-          import android.view.View
-          import android.webkit.WebView
-          import android.webkit.WebViewClient
-          import android.widget.Button
-          import android.widget.EditText
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
-          import java.net.URLEncoder
-          import java.util.Locale
-
-          class MainActivity : Activity() {
-              private lateinit var commandInput: EditText
-              private lateinit var browser: WebView
-              private val speechRequestCode = 1001
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(28, 32, 28, 24)
-                      setBackgroundColor(0xFFF1F2F3.toInt())
-                  }
-                  val title = TextView(this).apply {
-                      text = "Agent Android"
-                      textSize = 26f
-                      setTextColor(0xFF202124.toInt())
-                  }
-                  val intro = TextView(this).apply {
-                      text = "قول للمساعد شنو بغيتي يدير. مثال: دخل لجوجل دابا"
-                      textSize = 16f
-                      setPadding(0, 12, 0, 16)
-                      setTextColor(0xFF55585C.toInt())
-                  }
-                  commandInput = EditText(this).apply {
-                      hint = "كتب الأمر هنا..."
-                      textSize = 18f
-                      minLines = 2
-                  }
-                  val voiceButton = Button(this).apply {
-                      text = "🎙 تكلم"
-                      setOnClickListener { startSpeechInput() }
-                  }
-                  val runButton = Button(this).apply {
-                      text = "نفّذ الأمر"
-                      setOnClickListener { executeCommand(commandInput.text.toString()) }
-                  }
-                  browser = WebView(this).apply {
-                      visibility = View.GONE
-                      webViewClient = WebViewClient()
-                      settings.javaScriptEnabled = true
-                      settings.domStorageEnabled = true
-                  }
-                  root.addView(title)
-                  root.addView(intro)
-                  root.addView(commandInput, LinearLayout.LayoutParams(-1, -2))
-                  root.addView(voiceButton)
-                  root.addView(runButton)
-                  root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
-                  setContentView(root)
-              }
-
-              private fun startSpeechInput() {
-                  val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
-                      putExtra(RecognizerIntent.EXTRA_PROMPT, "هضر دابا")
-                  }
-                  try {
-                      startActivityForResult(intent, speechRequestCode)
-                  } catch (_: Exception) {
-                      Toast.makeText(this, "خدمة التعرف على الصوت غير متوفرة", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              private fun executeCommand(raw: String) {
-                  val command = raw.trim()
-                  if (command.isEmpty()) {
-                      Toast.makeText(this, "كتب الأمر أو تكلم أولاً", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  val normalized = command.lowercase(Locale.ROOT)
-                  val asksGoogle = normalized.contains("google") || command.contains("جوجل") || command.contains("غوغل")
-                  val query = when {
-                      command.contains("قلب على") -> command.substringAfter("قلب على").trim()
-                      command.contains("ابحث عن") -> command.substringAfter("ابحث عن").trim()
-                      command.contains("بحث عن") -> command.substringAfter("بحث عن").trim()
-                      asksGoogle -> ""
-                      else -> command
-                  }
-                  val url = if (query.isNotEmpty()) {
-                      "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
-                  } else {
-                      "https://www.google.com"
-                  }
-                  browser.visibility = View.VISIBLE
-                  browser.loadUrl(url)
-                  Toast.makeText(this, if (query.isNotEmpty()) "كنقلب ليك على: $query" else "كنفتح Google دابا", Toast.LENGTH_SHORT).show()
-              }
-
-              @Deprecated("Deprecated Android callback retained for compatibility")
-              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-                  super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == speechRequestCode && resultCode == RESULT_OK) {
-                      val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-                      commandInput.setText(spoken)
-                      executeCommand(spoken)
-                  }
-              }
-
-              @Deprecated("Deprecated Android callback retained for compatibility")
-              override fun onBackPressed() {
-                  if (::browser.isInitialized && browser.visibility == View.VISIBLE && browser.canGoBack()) {
-                      browser.goBack()
-                  } else {
-                      super.onBackPressed()
-                  }
-              }
-          }
-          KOTLIN
-          sed -i '/<manifest /a\    <uses-permission android:name="android.permission.INTERNET" />' source/app/src/main/AndroidManifest.xml
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          gradle = Path("source/app/build.gradle.kts")
-          manifest = Path("source/app/src/main/AndroidManifest.xml")
-          if not gradle.is_file() or not manifest.is_file():
-              raise SystemExit("Expected Android app Gradle file or manifest is missing")
-          text = gradle.read_text()
-          text, n = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.hicham.agentandroid.standalone"', text, count=1)
-          if n != 1:
-              raise SystemExit("Could not safely set a unique applicationId")
-          text, n = re.subn(r'versionCode\s*=\s*\d+', 'versionCode = 100', text, count=1)
-          if n != 1:
-              raise SystemExit("Could not safely set versionCode")
-          gradle.write_text(text)
-          m = manifest.read_text()
-          if "android.permission.INTERNET" not in m:
-              m = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET" />', m, count=1)
-          manifest.write_text(m)
-          print("Standalone applicationId and versionCode verified.")
-          PY
-          grep -nE 'applicationId|versionCode' source/app/build.gradle.kts
-          grep -n 'INTERNET' source/app/src/main/AndroidManifest.xml
-
-      - name: Inspect Android source before implementation
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "===== MainActivity.kt ====="
-          while IFS= read -r f; do
-            echo "----- $f -----"
-            cat "$f"
-          done < <(find source -name MainActivity.kt -type f)
-          echo "===== AndroidManifest.xml ====="
-          cat source/app/src/main/AndroidManifest.xml
-          echo "===== app/build.gradle.kts ====="
-          cat source/app/build.gradle.kts
-
-      - name: Build debug APK
+      - name: Build original debug APK without modifying app source
         shell: bash
         env:
           PROJECT_DIR: ${{ steps.project.outputs.project_dir }}
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          cat > "$GITHUB_WORKSPACE/ci-jvm-target.gradle" <<'GRADLE'
-          gradle.projectsEvaluated {
-            allprojects {
-              tasks.configureEach { task ->
-                def taskType = task.class.name
-                if (taskType.contains('JavaCompile')) {
-                  task.sourceCompatibility = '17'
-                  task.targetCompatibility = '17'
-                }
-                if (task.hasProperty('kotlinOptions')) {
-                  task.kotlinOptions.jvmTarget = '17'
-                }
-              }
-            }
-          }
-          GRADLE
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon --stacktrace --init-script "$GITHUB_WORKSPACE/ci-jvm-target.gradle" assembleDebug
-          elif command -v gradle >/dev/null 2>&1; then
-            gradle --no-daemon --stacktrace --init-script "$GITHUB_WORKSPACE/ci-jvm-target.gradle" assembleDebug
-          else
-            echo "::error::No Gradle wrapper or installed Gradle executable found."
-            exit 1
-          fi
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Collect APK
-        if: success()
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
           mapfile -t apks < <(find source -type f -path '*/build/outputs/apk/debug/*.apk' -print)
           if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Build completed but no debug APK was found."
+            echo "::error::No debug APK produced."
             find source -type d -path '*/build/outputs/*' -print
             exit 1
           fi
@@ -282,6 +85,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AgentAndroid-Standalone-APK
+          name: AgentAndroid-Original-APK
           path: release/AgentAndroid-debug.apk
           if-no-files-found: error
