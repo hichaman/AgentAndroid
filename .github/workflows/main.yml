@@ -155,24 +155,21 @@ jobs:
                   }
                   val normalized = command.lowercase(Locale.ROOT)
                   val asksGoogle = normalized.contains("google") || command.contains("جوجل") || command.contains("غوغل")
-                  if (asksGoogle) {
-                      val query = when {
-                          command.contains("قلب على") -> command.substringAfter("قلب على").trim()
-                          command.contains("ابحث عن") -> command.substringAfter("ابحث عن").trim()
-                          command.contains("بحث عن") -> command.substringAfter("بحث عن").trim()
-                          else -> ""
-                      }
-                      val url = if (query.isNotEmpty()) {
-                          "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
-                      } else {
-                          "https://www.google.com"
-                      }
-                      browser.visibility = View.VISIBLE
-                      browser.loadUrl(url)
-                      Toast.makeText(this, "كنفتح Google دابا", Toast.LENGTH_SHORT).show()
-                  } else {
-                      Toast.makeText(this, "فهمت الأمر كنص، ولكن هاد الأمر مازال ما مبرمجش", Toast.LENGTH_LONG).show()
+                  val query = when {
+                      command.contains("قلب على") -> command.substringAfter("قلب على").trim()
+                      command.contains("ابحث عن") -> command.substringAfter("ابحث عن").trim()
+                      command.contains("بحث عن") -> command.substringAfter("بحث عن").trim()
+                      asksGoogle -> ""
+                      else -> command
                   }
+                  val url = if (query.isNotEmpty()) {
+                      "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
+                  } else {
+                      "https://www.google.com"
+                  }
+                  browser.visibility = View.VISIBLE
+                  browser.loadUrl(url)
+                  Toast.makeText(this, if (query.isNotEmpty()) "كنقلب ليك على: $query" else "كنفتح Google دابا", Toast.LENGTH_SHORT).show()
               }
 
               @Deprecated("Deprecated Android callback retained for compatibility")
