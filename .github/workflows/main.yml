@@ -66,11 +66,24 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
+          cat > "$GITHUB_WORKSPACE/ci-jvm-target.gradle" <<'GRADLE'
+          allprojects {
+            tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+              sourceCompatibility = '17'
+              targetCompatibility = '17'
+            }
+            tasks.configureEach { task ->
+              if (task.hasProperty('kotlinOptions')) {
+                task.kotlinOptions.jvmTarget = '17'
+              }
+            }
+          }
+          GRADLE
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew --no-daemon --stacktrace assembleDebug
+            ./gradlew --no-daemon --stacktrace --init-script "$GITHUB_WORKSPACE/ci-jvm-target.gradle" assembleDebug
           elif command -v gradle >/dev/null 2>&1; then
-            gradle --no-daemon --stacktrace assembleDebug
+            gradle --no-daemon --stacktrace --init-script "$GITHUB_WORKSPACE/ci-jvm-target.gradle" assembleDebug
           else
             echo "::error::No Gradle wrapper or installed Gradle executable found."
             exit 1
