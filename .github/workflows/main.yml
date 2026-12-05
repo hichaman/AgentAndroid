@@ -67,14 +67,17 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR"
           cat > "$GITHUB_WORKSPACE/ci-jvm-target.gradle" <<'GRADLE'
+          import org.gradle.api.tasks.compile.JavaCompile
+          import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
           gradle.projectsEvaluated {
             allprojects {
-              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+              tasks.withType(JavaCompile).configureEach {
                 sourceCompatibility = '17'
                 targetCompatibility = '17'
                 options.release = 17
               }
-              tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              tasks.withType(KotlinCompile).configureEach {
                 kotlinOptions.jvmTarget = '17'
               }
             }
