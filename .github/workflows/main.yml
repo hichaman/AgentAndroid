@@ -276,7 +276,7 @@ jobs:
             find source -type d -path '*/build/outputs/*' -print
             exit 1
           fi
-          cp "${apks[0]}" release/AgentAndroid-Standalone.apk
+          cp "${apks[0]}" release/AgentAndroid-debug.apk
           ls -lh release/AgentAndroid-debug.apk
 
       - name: Upload APK
