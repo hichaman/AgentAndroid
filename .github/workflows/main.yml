@@ -59,6 +59,146 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Detected project directory: $PROJECT_DIR"
 
+      - name: Implement working Google browser and unique install identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIVITY="source/app/src/main/java/com/example/agentandroid/MainActivity.kt"
+          mkdir -p "$(dirname "$ACTIVITY")"
+          cat > "$ACTIVITY" <<'KOTLIN'
+          package com.example.agentandroid
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Bundle
+          import android.speech.RecognizerIntent
+          import android.view.View
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import java.net.URLEncoder
+          import java.util.Locale
+
+          class MainActivity : Activity() {
+              private lateinit var commandInput: EditText
+              private lateinit var browser: WebView
+              private val speechRequestCode = 1001
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(28, 32, 28, 24)
+                      setBackgroundColor(0xFFF1F2F3.toInt())
+                  }
+                  val title = TextView(this).apply {
+                      text = "Agent Android"
+                      textSize = 26f
+                      setTextColor(0xFF202124.toInt())
+                  }
+                  val intro = TextView(this).apply {
+                      text = "قول للمساعد شنو بغيتي يدير. مثال: دخل لجوجل دابا"
+                      textSize = 16f
+                      setPadding(0, 12, 0, 16)
+                      setTextColor(0xFF55585C.toInt())
+                  }
+                  commandInput = EditText(this).apply {
+                      hint = "كتب الأمر هنا..."
+                      textSize = 18f
+                      minLines = 2
+                  }
+                  val voiceButton = Button(this).apply {
+                      text = "🎙 تكلم"
+                      setOnClickListener { startSpeechInput() }
+                  }
+                  val runButton = Button(this).apply {
+                      text = "نفّذ الأمر"
+                      setOnClickListener { executeCommand(commandInput.text.toString()) }
+                  }
+                  browser = WebView(this).apply {
+                      visibility = View.GONE
+                      webViewClient = WebViewClient()
+                      settings.javaScriptEnabled = true
+                      settings.domStorageEnabled = true
+                  }
+                  root.addView(title)
+                  root.addView(intro)
+                  root.addView(commandInput, LinearLayout.LayoutParams(-1, -2))
+                  root.addView(voiceButton)
+                  root.addView(runButton)
+                  root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+                  setContentView(root)
+              }
+
+              private fun startSpeechInput() {
+                  val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
+                      putExtra(RecognizerIntent.EXTRA_PROMPT, "هضر دابا")
+                  }
+                  try {
+                      startActivityForResult(intent, speechRequestCode)
+                  } catch (_: Exception) {
+                      Toast.makeText(this, "خدمة التعرف على الصوت غير متوفرة", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun executeCommand(raw: String) {
+                  val command = raw.trim()
+                  if (command.isEmpty()) {
+                      Toast.makeText(this, "كتب الأمر أو تكلم أولاً", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  val normalized = command.lowercase(Locale.ROOT)
+                  val asksGoogle = normalized.contains("google") || command.contains("جوجل") || command.contains("غوغل")
+                  if (asksGoogle) {
+                      val query = when {
+                          command.contains("قلب على") -> command.substringAfter("قلب على").trim()
+                          command.contains("ابحث عن") -> command.substringAfter("ابحث عن").trim()
+                          command.contains("بحث عن") -> command.substringAfter("بحث عن").trim()
+                          else -> ""
+                      }
+                      val url = if (query.isNotEmpty()) {
+                          "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
+                      } else {
+                          "https://www.google.com"
+                      }
+                      browser.visibility = View.VISIBLE
+                      browser.loadUrl(url)
+                      Toast.makeText(this, "كنفتح Google دابا", Toast.LENGTH_SHORT).show()
+                  } else {
+                      Toast.makeText(this, "فهمت الأمر كنص، ولكن هاد الأمر مازال ما مبرمجش", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              @Deprecated("Deprecated Android callback retained for compatibility")
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == speechRequestCode && resultCode == RESULT_OK) {
+                      val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                      commandInput.setText(spoken)
+                      executeCommand(spoken)
+                  }
+              }
+
+              @Deprecated("Deprecated Android callback retained for compatibility")
+              override fun onBackPressed() {
+                  if (::browser.isInitialized && browser.visibility == View.VISIBLE && browser.canGoBack()) {
+                      browser.goBack()
+                  } else {
+                      super.onBackPressed()
+                  }
+              }
+          }
+          KOTLIN
+          sed -i '/<manifest /a\    <uses-permission android:name="android.permission.INTERNET" />' source/app/src/main/AndroidManifest.xml
+          sed -i 's/applicationId = "com.example.agentandroid"/applicationId = "com.example.agentandroid.v2"/' source/app/build.gradle.kts
+          sed -i 's/versionCode = 1/versionCode = 2/' source/app/build.gradle.kts
+
       - name: Inspect Android source before implementation
         shell: bash
         run: |
